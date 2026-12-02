@@ -9,7 +9,7 @@ const ValueAPI_Process = require('./lib/ValueAPI').process;
 const CCAPI_Process = require('./lib/CCAPI').process;
 const NodeAPI_Process = require('./lib/NodeAPI').process;
 const Driver_Process = require('./lib/DriverAPI').process;
-const { getNodes } = require('./lib/Fetchers');
+const { getNode } = require('./lib/Fetchers');
 
 const APP_NAME = require('../package.json').name;
 const APP_VERSION = require('../package.json').version;
@@ -1020,7 +1020,7 @@ module.exports = function (RED) {
 				};
 				InterestedDeviceNodes.forEach((Target) => Target.Callback(Event));
 
-				const NodeInfo = getNodes(self.driverInstance).find((N) => N.nodeId === ThisNode.id);
+				const NodeInfo = getNode(self.driverInstance, ThisNode.id);
 				RED.comms.publish(`zwave-js/ui/${this.id}/nodes/ready`, { nodeInfo: NodeInfo }, false);
 			});
 
@@ -1043,7 +1043,7 @@ module.exports = function (RED) {
 				};
 				InterestedDeviceNodes.forEach((Target) => Target.Callback(Event));
 
-				const NodeInfo = getNodes(self.driverInstance).find((N) => N.nodeId === ThisNode.id);
+				const NodeInfo = getNode(self.driverInstance, ThisNode.id);
 				RED.comms.publish(`zwave-js/ui/${this.id}/nodes/alive`, { nodeInfo: NodeInfo }, false);
 			});
 
@@ -1066,7 +1066,7 @@ module.exports = function (RED) {
 				};
 				InterestedDeviceNodes.forEach((Target) => Target.Callback(Event));
 
-				const NodeInfo = getNodes(self.driverInstance).find((N) => N.nodeId === ThisNode.id);
+				const NodeInfo = getNode(self.driverInstance, ThisNode.id);
 				RED.comms.publish(`zwave-js/ui/${this.id}/nodes/wakeup`, { nodeInfo: NodeInfo }, false);
 			});
 
@@ -1089,7 +1089,7 @@ module.exports = function (RED) {
 				};
 				InterestedDeviceNodes.forEach((Target) => Target.Callback(Event));
 
-				const NodeInfo = getNodes(self.driverInstance).find((N) => N.nodeId === ThisNode.id);
+				const NodeInfo = getNode(self.driverInstance, ThisNode.id);
 				RED.comms.publish(`zwave-js/ui/${this.id}/nodes/sleep`, { nodeInfo: NodeInfo }, false);
 			});
 
@@ -1112,7 +1112,7 @@ module.exports = function (RED) {
 				};
 				InterestedDeviceNodes.forEach((Target) => Target.Callback(Event));
 
-				const NodeInfo = getNodes(self.driverInstance).find((N) => N.nodeId === ThisNode.id);
+				const NodeInfo = getNode(self.driverInstance, ThisNode.id);
 				RED.comms.publish(`zwave-js/ui/${this.id}/nodes/dead`, { nodeInfo: NodeInfo }, false);
 			});
 
@@ -1142,7 +1142,7 @@ module.exports = function (RED) {
 					controllerNodes[ID](Status);
 				});
 
-				const NodeInfo = getNodes(self.driverInstance).find((N) => N.nodeId === ThisNode.id);
+				const NodeInfo = getNode(self.driverInstance, ThisNode.id);
 				RED.comms.publish(`zwave-js/ui/${this.id}/nodes/interviewstarted`, { nodeInfo: NodeInfo }, false);
 			});
 
@@ -1173,7 +1173,7 @@ module.exports = function (RED) {
 					controllerNodes[ID](Status);
 				});
 
-				const NodeInfo = getNodes(self.driverInstance).find((N) => N.nodeId === ThisNode.id);
+				const NodeInfo = getNode(self.driverInstance, ThisNode.id);
 				RED.comms.publish(`zwave-js/ui/${this.id}/nodes/interviewed`, { nodeInfo: NodeInfo }, false);
 			});
 
@@ -1204,7 +1204,7 @@ module.exports = function (RED) {
 					controllerNodes[ID](Status);
 				});
 
-				const NodeInfo = getNodes(self.driverInstance).find((N) => N.nodeId === ThisNode.id);
+				const NodeInfo = getNode(self.driverInstance, ThisNode.id);
 				RED.comms.publish(`zwave-js/ui/${this.id}/nodes/interviewfailed`, { nodeInfo: NodeInfo }, false);
 			});
 

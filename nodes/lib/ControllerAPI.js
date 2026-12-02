@@ -1,10 +1,16 @@
-const { getNodes } = require('./Fetchers');
+const { getNodes, getNode } = require('./Fetchers');
 const { Message, MessagePriority, MessageType } = require('zwave-js');
 const { invokeMethod } = require('./Invoker');
 
 const process = async function (DriverInstance, Method, Args) {
 	if (Method === 'getNodes') {
 		return getNodes(DriverInstance);
+	}
+
+	if (Method === 'getNode') {
+		const Node = getNode(DriverInstance, Args[0]);
+		if (!Node) throw new Error(`Node ${Args[0]} does not exist`);
+		return Node;
 	}
 
 	if (Method === 'proprietaryFunction') {
