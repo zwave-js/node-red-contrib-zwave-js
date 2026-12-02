@@ -44,6 +44,7 @@ The Controller Node
 | API | Method | CMD Properties | 
 |-----|--------| ---------------|
 | `CONTROLLER` | `getNodes` | |
+| `CONTROLLER` | `getNode` | `args[nodeId]` |
 | `CONTROLLER` | `proprietaryFunction` | `args[]`|
 | `DRIVER` | `getValueDB` | `?args[]`|
 

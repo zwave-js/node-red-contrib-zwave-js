@@ -9,13 +9,16 @@ const ValueAPI_Process = require('./lib/ValueAPI').process;
 const CCAPI_Process = require('./lib/CCAPI').process;
 const NodeAPI_Process = require('./lib/NodeAPI').process;
 const Driver_Process = require('./lib/DriverAPI').process;
-const { getNodes } = require('./lib/Fetchers');
+const { getNode } = require('./lib/Fetchers');
 
 const APP_NAME = require('../package.json').name;
 const APP_VERSION = require('../package.json').version;
 const FWK = '127c49b6f2928a6579e82ecab64a83fc94a6436f03d5cb670b8ac44412687b75f0667843';
 
 const Networks = {};
+
+// Status text when the driver can't start (e.g. a wrong serial port). The sidebar looks for this text.
+const STATUS_START_FAILED = 'Driver failed to start';
 
 class SanitizedEventName {
 	constructor(event) {
@@ -170,6 +173,22 @@ module.exports = function (RED) {
 			self.context().global.set(`${Name}`, undefined);
 		};
 
+		// The deployed settings the sidebar needs. Keys are only reported as present or not: never sent.
+		const getUISettings = () => {
+			const hasKey = (key) => /^[0-9a-fA-F]{32}$/.test(self.config[key] ?? '');
+			return {
+				nodeAgeLimit: self.config.nodeAgeLimit,
+				serialPort: self.config.serialPort,
+				hasFirmwareApiKey: Boolean(self.config.apiKeys_firmwareUpdateService),
+				hasS0Key: hasKey('securityKeys_S0_Legacy'),
+				hasAllS2Keys: [
+					'securityKeys_S2_AccessControl',
+					'securityKeys_S2_Authenticated',
+					'securityKeys_S2_Unauthenticated'
+				].every(hasKey)
+			};
+		};
+
 		// Create HTTP API
 		const createHTTPAPI = (resetHTTP) => {
 			if (resetHTTP) {
@@ -180,7 +199,11 @@ module.exports = function (RED) {
 			RED.comms.publish('zwave-js/ui/global/addnetwork', { name: self.config.name, id: self.id }, false);
 
 			RED.httpAdmin.get(`/zwave-js/ui/${self.id}/status`, RED.auth.needsPermission('flows.write'), (_, response) => {
-				response.json({ callSuccess: true, response: lastStatus });
+				response.json({
+					callSuccess: true,
+					response: lastStatus,
+					settings: getUISettings()
+				});
 			});
 
 			RED.httpAdmin.get(
@@ -243,37 +266,29 @@ module.exports = function (RED) {
 				`/zwave-js/ui/${self.id}/s2/parseqr`,
 				RED.auth.needsPermission('flows.write'),
 				async (request, response) => {
-					const DSK = tryParseDSKFromQRCodeString(request.body[0]);
+					const QRCode = request.body[0];
 
-					if (DSK !== undefined) {
+					if (tryParseDSKFromQRCodeString(QRCode) !== undefined) {
+						response.json({ callSuccess: true, response: { isDSK: true } });
+						return;
+					}
+
+					try {
+						const SSQR = await parseQRCodeString(QRCode);
+
+						// Resolves to undefined when the device isn't in the config database: that's not an error.
+						const DeviceConfig = await _ConfigManager.lookupDevice(SSQR.manufacturerId, SSQR.productType, SSQR.productId);
+
 						response.json({
 							callSuccess: true,
 							response: {
-								isDSK: true
+								isDSK: false,
+								qrProvisioningInformation: SSQR,
+								deviceConfig: DeviceConfig
 							}
 						});
-
-						return;
-					} else {
-						let SSQR;
-						try {
-							SSQR = await parseQRCodeString(request.body[0]);
-							_ConfigManager.lookupDevice(SSQR.manufacturerId, SSQR.productType, SSQR.productId).then((dc) => {
-								response.json({
-									callSuccess: true,
-									response: {
-										isDSK: false,
-										qrProvisioningInformation: SSQR,
-										deviceConfig: dc
-									}
-								});
-							});
-						} catch (Err) {
-							response.json({
-								callSuccess: false,
-								response: Err.message
-							});
-						}
+					} catch (Err) {
+						response.json({ callSuccess: false, response: Err.message });
 					}
 				}
 			);
@@ -313,12 +328,15 @@ module.exports = function (RED) {
 							break;
 
 						case 'DRIVER':
-							if (Method === 'Restart') {
-								Shutdown().then(() => {
-									RED.comms.publish('zwave-js/ui/global/removenetwork', { id: self.id }, false);
-									response.json({ callSuccess: true });
-									Startup(true);
-								});
+							if (Method === 'restart') {
+								Shutdown()
+									.then(() => {
+										response.json({ callSuccess: true });
+										Startup(true);
+									})
+									.catch((Error) => {
+										response.json({ callSuccess: false, response: Error.message });
+									});
 								break;
 							}
 
@@ -461,9 +479,13 @@ module.exports = function (RED) {
 			removeHTTPAPI();
 			controllerNodes = {};
 			deviceNodes = {};
-			Shutdown().then(() => {
-				done();
-			});
+			Shutdown()
+				.then(() => {
+					done();
+				})
+				.catch((Error) => {
+					done(Error);
+				});
 		});
 
 		// S2 Callbacks
@@ -998,7 +1020,7 @@ module.exports = function (RED) {
 				};
 				InterestedDeviceNodes.forEach((Target) => Target.Callback(Event));
 
-				const NodeInfo = getNodes(self.driverInstance).find((N) => N.nodeId === ThisNode.id);
+				const NodeInfo = getNode(self.driverInstance, ThisNode.id);
 				RED.comms.publish(`zwave-js/ui/${this.id}/nodes/ready`, { nodeInfo: NodeInfo }, false);
 			});
 
@@ -1021,7 +1043,7 @@ module.exports = function (RED) {
 				};
 				InterestedDeviceNodes.forEach((Target) => Target.Callback(Event));
 
-				const NodeInfo = getNodes(self.driverInstance).find((N) => N.nodeId === ThisNode.id);
+				const NodeInfo = getNode(self.driverInstance, ThisNode.id);
 				RED.comms.publish(`zwave-js/ui/${this.id}/nodes/alive`, { nodeInfo: NodeInfo }, false);
 			});
 
@@ -1044,7 +1066,7 @@ module.exports = function (RED) {
 				};
 				InterestedDeviceNodes.forEach((Target) => Target.Callback(Event));
 
-				const NodeInfo = getNodes(self.driverInstance).find((N) => N.nodeId === ThisNode.id);
+				const NodeInfo = getNode(self.driverInstance, ThisNode.id);
 				RED.comms.publish(`zwave-js/ui/${this.id}/nodes/wakeup`, { nodeInfo: NodeInfo }, false);
 			});
 
@@ -1067,7 +1089,7 @@ module.exports = function (RED) {
 				};
 				InterestedDeviceNodes.forEach((Target) => Target.Callback(Event));
 
-				const NodeInfo = getNodes(self.driverInstance).find((N) => N.nodeId === ThisNode.id);
+				const NodeInfo = getNode(self.driverInstance, ThisNode.id);
 				RED.comms.publish(`zwave-js/ui/${this.id}/nodes/sleep`, { nodeInfo: NodeInfo }, false);
 			});
 
@@ -1090,7 +1112,7 @@ module.exports = function (RED) {
 				};
 				InterestedDeviceNodes.forEach((Target) => Target.Callback(Event));
 
-				const NodeInfo = getNodes(self.driverInstance).find((N) => N.nodeId === ThisNode.id);
+				const NodeInfo = getNode(self.driverInstance, ThisNode.id);
 				RED.comms.publish(`zwave-js/ui/${this.id}/nodes/dead`, { nodeInfo: NodeInfo }, false);
 			});
 
@@ -1120,7 +1142,7 @@ module.exports = function (RED) {
 					controllerNodes[ID](Status);
 				});
 
-				const NodeInfo = getNodes(self.driverInstance).find((N) => N.nodeId === ThisNode.id);
+				const NodeInfo = getNode(self.driverInstance, ThisNode.id);
 				RED.comms.publish(`zwave-js/ui/${this.id}/nodes/interviewstarted`, { nodeInfo: NodeInfo }, false);
 			});
 
@@ -1151,7 +1173,7 @@ module.exports = function (RED) {
 					controllerNodes[ID](Status);
 				});
 
-				const NodeInfo = getNodes(self.driverInstance).find((N) => N.nodeId === ThisNode.id);
+				const NodeInfo = getNode(self.driverInstance, ThisNode.id);
 				RED.comms.publish(`zwave-js/ui/${this.id}/nodes/interviewed`, { nodeInfo: NodeInfo }, false);
 			});
 
@@ -1182,7 +1204,7 @@ module.exports = function (RED) {
 					controllerNodes[ID](Status);
 				});
 
-				const NodeInfo = getNodes(self.driverInstance).find((N) => N.nodeId === ThisNode.id);
+				const NodeInfo = getNode(self.driverInstance, ThisNode.id);
 				RED.comms.publish(`zwave-js/ui/${this.id}/nodes/interviewfailed`, { nodeInfo: NodeInfo }, false);
 			});
 
@@ -1271,6 +1293,7 @@ module.exports = function (RED) {
 						event: event_Notification.redEventName,
 						timestamp: Timestamp,
 						nodeId: Endpoint.nodeId,
+						endpoint: Endpoint.index,
 						nodeName: Node.name,
 						nodeLocation: Node.location,
 						eventBody: { ccId: CC, args: Args }
@@ -1286,6 +1309,16 @@ module.exports = function (RED) {
 				await self.driverInstance.destroy();
 				self.driverInstance = undefined;
 			}
+		};
+
+		// The driver couldn't start (e.g. a wrong serial port, or no controller answering on it). Report it,
+		// otherwise the sidebar and Controller nodes wait for a status that never comes.
+		// Kept short: the full error is logged by self.error(), so it's in the Debug sidebar and the log.
+		const reportStartFailure = () => {
+			updateLatestStatus(STATUS_START_FAILED);
+			Object.values(controllerNodes).forEach((Callback) =>
+				Callback({ Type: 'STATUS', Status: { fill: 'red', shape: 'dot', text: STATUS_START_FAILED } })
+			);
 		};
 
 		const Startup = (resetHTTP) => {
@@ -1309,16 +1342,15 @@ module.exports = function (RED) {
 
 			self.driverInstance?.on('error', (Err) => {
 				self.error(Err);
+
+				// Before the first status (bootloader / ready), an error means the driver never started.
+				if (lastStatus === undefined) reportStartFailure();
 			});
 
-			self.driverInstance
-				.start()
-				.catch((e) => {
-					self.error(e);
-				})
-				.then(() => {
-					//
-				});
+			self.driverInstance.start().catch((e) => {
+				self.error(e);
+				reportStartFailure();
+			});
 		};
 
 		Startup(false);

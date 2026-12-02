@@ -54,6 +54,7 @@ const getProfile = (Name, Result, NodeID, ID) => {
 	if (Name === 'pollValue') return makeEvent('POLL_VALUE_RESPONSE', 'VALUE');
 	if (Name === 'getValueDB') return makeEvent('VALUE_DB', 'DRIVER');
 	if (Name === 'getNodes') return makeEvent('NODE_LIST', 'CONTROLLER');
+	if (Name === 'getNode') return makeEvent('NODE_INFO', 'CONTROLLER');
 	if (Name === 'setValue') return makeEvent('SET_VALUE_RESPONSE', 'VALUE');
 	if (Name === 'refreshInfo') return makeEvent('REFRESH_INFO_RESPONSE', 'NODE');
 	if (Name === 'proprietaryFunction') return makeEvent('PROPRIETARY_FUNCTION_RESULT', 'CONTROLLER');
