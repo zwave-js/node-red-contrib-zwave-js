@@ -449,6 +449,15 @@ a[value^='ZWJS-LOC:'] input[type='checkbox'] {
 	display: none;
 }
 
+/* 
+ * Device node: heading for selected nodes that are no longer in the network
+ * LINK ./styles-dark.css:46
+ */
+a[value='ZWJS-LOC:Not In Network'] {
+	background-color: red;
+	color: white;
+}
+
 fieldset.zwjs-fs {
 	border-style: solid;
 	border-color: lightgray;

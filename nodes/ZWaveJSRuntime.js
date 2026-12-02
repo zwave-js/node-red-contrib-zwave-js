@@ -263,37 +263,29 @@ module.exports = function (RED) {
 				`/zwave-js/ui/${self.id}/s2/parseqr`,
 				RED.auth.needsPermission('flows.write'),
 				async (request, response) => {
-					const DSK = tryParseDSKFromQRCodeString(request.body[0]);
+					const QRCode = request.body[0];
 
-					if (DSK !== undefined) {
+					if (tryParseDSKFromQRCodeString(QRCode) !== undefined) {
+						response.json({ callSuccess: true, response: { isDSK: true } });
+						return;
+					}
+
+					try {
+						const SSQR = await parseQRCodeString(QRCode);
+
+						// Resolves to undefined when the device isn't in the config database: that's not an error.
+						const DeviceConfig = await _ConfigManager.lookupDevice(SSQR.manufacturerId, SSQR.productType, SSQR.productId);
+
 						response.json({
 							callSuccess: true,
 							response: {
-								isDSK: true
+								isDSK: false,
+								qrProvisioningInformation: SSQR,
+								deviceConfig: DeviceConfig
 							}
 						});
-
-						return;
-					} else {
-						let SSQR;
-						try {
-							SSQR = await parseQRCodeString(request.body[0]);
-							_ConfigManager.lookupDevice(SSQR.manufacturerId, SSQR.productType, SSQR.productId).then((dc) => {
-								response.json({
-									callSuccess: true,
-									response: {
-										isDSK: false,
-										qrProvisioningInformation: SSQR,
-										deviceConfig: dc
-									}
-								});
-							});
-						} catch (Err) {
-							response.json({
-								callSuccess: false,
-								response: Err.message
-							});
-						}
+					} catch (Err) {
+						response.json({ callSuccess: false, response: Err.message });
 					}
 				}
 			);

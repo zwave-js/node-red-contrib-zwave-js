@@ -111,6 +111,31 @@
 							});
 						});
 
+						// Node IDs saved in either dropdown that are no longer in the network (e.g. removed nodes).
+						// They must stay as options: Node-RED resets a multi-select to empty if any saved ID has no matching option.
+						const presentIds = SortedNodes.map((N) => `${N.nodeId}`);
+						const savedIds = [
+							...$('#node-input-filteredNodeId').val().split(','),
+							...$('#node-input-defaultNode').val().split(',')
+						];
+						const missingIds = [...new Set(savedIds)].filter((id) => id !== '' && !presentIds.includes(id));
+
+						// Grouped under their own heading: they have no location, as they're no longer in the network.
+						// Styled red in styles.css by this value.
+						if (missingIds.length) {
+							Nodes.push({
+								value: 'ZWJS-LOC:Not In Network',
+								label: 'NOT IN NETWORK'
+							});
+						}
+
+						missingIds.forEach((id) => {
+							Nodes.push({
+								value: id,
+								label: `${id} - Not in network`
+							});
+						});
+
 						const types = [{ value: 'nodes', multiple: true, options: Nodes }];
 
 						// Created once; when the runtime changes, only the list of nodes is swapped.

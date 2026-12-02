@@ -42,3 +42,7 @@ html.nr-theme-dark .zwjs-empises[negative] {
 html.nr-theme-dark .zwjs-empises[warn] {
 	background-color: #9a6200;
 }
+
+html.nr-theme-dark a[value='ZWJS-LOC:Not In Network'] {
+	background-color: #7b0202;
+}

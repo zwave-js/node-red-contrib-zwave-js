@@ -981,7 +981,8 @@ const ZWaveJS = (function () {
 		selectEndpoint(endpointIds[0], endpointGroups); // keys are numeric, so this is the Root endpoint when present
 	};
 
-	const nodeSelected = async (event, item) => {
+	// keepTray: refresh the sidebar without closing an open tray (used for runtime events, not clicks).
+	const nodeSelected = async (event, item, { keepTray = false } = {}) => {
 		if (!item?.nodeData) return;
 
 		const node = ensureDeviceConfig(item.nodeData);
@@ -989,7 +990,7 @@ const ZWaveJS = (function () {
 		selectedNodeValues = {};
 		$('#zwjs-endpoint-list').empty();
 		$('#zwjs-cc-list').treeList('empty');
-		closeTray();
+		if (!keepTray) closeTray();
 		renderSelectedNodeSummary(node);
 
 		try {
@@ -1846,6 +1847,14 @@ const ZWaveJS = (function () {
 		if (!hasS0) disable(['3']);
 	};
 
+	// Smart Start doesn't need the device to be in the Z-Wave JS config database: it's only used for names.
+	// When it isn't, describe the device from its QR code instead.
+	const describeUnknownDevice = (provisioning) => ({
+		manufacturer: `Unknown Manufacturer (${formatHex(provisioning.manufacturerId, 4)})`,
+		label: `Unknown Model (Type ${formatHex(provisioning.productType, 4)}, ID ${formatHex(provisioning.productId, 4)})`,
+		description: 'This device is not in the Z-Wave JS device database, but can still be provisioned'
+	});
+
 	const handleQrScan = async (scan) => {
 		qrScanner?.stop();
 		try {
@@ -1857,13 +1866,17 @@ const ZWaveJS = (function () {
 			}
 
 			const provisioning = result.qrProvisioningInformation;
-			provisioning.manufacturer = result.deviceConfig.manufacturer;
-			provisioning.label = result.deviceConfig.label;
+
+			// Only store real names on the provisioning entry; the fallback is just for display.
+			if (result.deviceConfig) {
+				provisioning.manufacturer = result.deviceConfig.manufacturer;
+				provisioning.label = result.deviceConfig.label;
+			}
 
 			await RenderAdvanced('ZWJS_TPL_PrePro', undefined, {
 				QRProvisioningInformation: encodeObject(provisioning),
 				DSK: provisioning.dsk,
-				DeviceConfig: result.deviceConfig,
+				DeviceConfig: result.deviceConfig ?? describeUnknownDevice(provisioning),
 				classes: toSecurityClassList(provisioning.requestedSecurityClasses)
 			});
 		} catch (error) {
@@ -2588,16 +2601,31 @@ const ZWaveJS = (function () {
 
 	// ---- firmware updates ----
 
-	const FIRMWARE_FAILURES = {
+	// Controller updates (over the wire): zwave-js OTWFirmwareUpdateStatus.
+	const OTW_FIRMWARE_FAILURES = {
 		0: 'A timeout occurred',
 		1: 'The maximum number of retry attempts for a firmware fragment was reached',
-		2: 'The update was aborted by the bootloader'
+		2: 'The update was aborted by the bootloader',
+		3: 'This controller does not support firmware updates'
 	};
 
-	const getFirmwareResultMessage = (status, device, successMessage) => {
-		if (status === 3) return `This ${device} does not support firmware updates`;
-		return FIRMWARE_FAILURES[status] ?? successMessage;
+	// Device updates (over the air): zwave-js FirmwareUpdateStatus.
+	const OTA_FIRMWARE_FAILURES = {
+		[-1]: 'A timeout occurred',
+		0: 'The device reported a checksum error in the firmware',
+		1: 'The device was unable to receive the firmware',
+		2: 'The firmware is for a different manufacturer',
+		3: 'The firmware ID does not match this device',
+		4: 'The firmware target does not exist on this device',
+		5: 'The firmware file header information is invalid',
+		6: 'The firmware file header format is invalid',
+		7: 'The device does not have enough memory for this firmware',
+		8: 'The firmware is for a different hardware version'
 	};
+
+	// zwave-js decides success itself; the status code is only used to explain a failure.
+	const getFirmwareResultMessage = (result, failures, successMessage) =>
+		result.success ? successMessage : (failures[result.status] ?? `The update failed (status: ${result.status})`);
 
 	const commsNFirmwareReport = (topic, data) => {
 		if (topic.endsWith('progress')) {
@@ -2606,9 +2634,9 @@ const ZWaveJS = (function () {
 
 		if (topic.endsWith('finished')) {
 			const Message = getFirmwareResultMessage(
-				data.result.status,
-				'device',
-				'The update was successful, please wait a few minutes for the Node to reinitialize'
+				data.result,
+				OTA_FIRMWARE_FAILURES,
+				'The update was successful, please wait a few minutes for the Node to reinitialize. Once it has, reopen Node Management to see its updated details.'
 			);
 			RenderAdvanced('ZWJS_TPL_Tray-Firmware-Done', undefined, { Message });
 		}
@@ -2621,11 +2649,11 @@ const ZWaveJS = (function () {
 
 		if (topic.endsWith('finished')) {
 			const Message = getFirmwareResultMessage(
-				data.status,
-				'controller',
+				data,
+				OTW_FIRMWARE_FAILURES,
 				'The update was successful, please wait a few moments...'
 			);
-			if (!(data.status in FIRMWARE_FAILURES) && data.status !== 3) {
+			if (data.success) {
 				// Give the controller time to reboot into the new firmware, then restart the driver.
 				const restartUrl = networkUrl('DRIVER/restart');
 				setTimeout(() => request('GET', restartUrl).catch(reportError), 15000);
@@ -2678,7 +2706,7 @@ const ZWaveJS = (function () {
 		// Sleep / wake-up changes should not rebuild the panel the user is looking at.
 		const refreshSelection =
 			selectedNode?.nodeId === node.nodeId && !topic.endsWith('sleep') && !topic.endsWith('wakeup');
-		if (refreshSelection) nodeSelected(undefined, { nodeData: node });
+		if (refreshSelection) nodeSelected(undefined, { nodeData: node }, { keepTray: true });
 
 		renderNodeIconState(node);
 		renderGroupIconState();
