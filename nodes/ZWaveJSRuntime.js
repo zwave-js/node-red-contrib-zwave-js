@@ -17,6 +17,9 @@ const FWK = '127c49b6f2928a6579e82ecab64a83fc94a6436f03d5cb670b8ac44412687b75f06
 
 const Networks = {};
 
+// Status text when the driver can't start (e.g. a wrong serial port). The sidebar looks for this text.
+const STATUS_START_FAILED = 'Driver failed to start';
+
 class SanitizedEventName {
 	constructor(event) {
 		this.driverName = event;
@@ -1308,6 +1311,16 @@ module.exports = function (RED) {
 			}
 		};
 
+		// The driver couldn't start (e.g. a wrong serial port, or no controller answering on it). Report it,
+		// otherwise the sidebar and Controller nodes wait for a status that never comes.
+		// Kept short: the full error is logged by self.error(), so it's in the Debug sidebar and the log.
+		const reportStartFailure = () => {
+			updateLatestStatus(STATUS_START_FAILED);
+			Object.values(controllerNodes).forEach((Callback) =>
+				Callback({ Type: 'STATUS', Status: { fill: 'red', shape: 'dot', text: STATUS_START_FAILED } })
+			);
+		};
+
 		const Startup = (resetHTTP) => {
 			try {
 				self.driverInstance = new Driver(self.config.serialPort, ZWaveOptions);
@@ -1329,16 +1342,15 @@ module.exports = function (RED) {
 
 			self.driverInstance?.on('error', (Err) => {
 				self.error(Err);
+
+				// Before the first status (bootloader / ready), an error means the driver never started.
+				if (lastStatus === undefined) reportStartFailure();
 			});
 
-			self.driverInstance
-				.start()
-				.catch((e) => {
-					self.error(e);
-				})
-				.then(() => {
-					//
-				});
+			self.driverInstance.start().catch((e) => {
+				self.error(e);
+				reportStartFailure();
+			});
 		};
 
 		Startup(false);

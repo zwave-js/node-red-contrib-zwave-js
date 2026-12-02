@@ -24,6 +24,7 @@ const ZWaveJS = (function () {
 
 	const STATUS_BOOTLOADER = 'Bootloader ready.';
 	const STATUS_DRIVER_READY = 'Driver ready.';
+	const STATUS_START_FAILED = 'Driver failed to start'; // must match ZWaveJSRuntime.js
 	const STALE_NODE_AGE_HOURS = 168; // one week
 	const NO_LOCATION = 'No Location';
 	const ALL_NODES = 'All Nodes';
@@ -587,6 +588,10 @@ const ZWaveJS = (function () {
 			return;
 		}
 		bootloaderMode = false;
+
+		// No driver means no nodes to load: just show why, rather than a second, confusing error.
+		if (status.startsWith(STATUS_START_FAILED)) return;
+
 		RefreshNodes('NetworkSelected');
 	};
 
